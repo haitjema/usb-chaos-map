@@ -1,0 +1,1329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>USB Chaos Map & Classification Workflow</title>
+<style>
+  :root {
+    --bg-0: #05070f;
+    --bg-1: #0a1026;
+    --bg-2: #0f1738;
+    --ink: #e6efff;
+    --ink-dim: #9ab0d6;
+    --ink-mute: #5f759d;
+    --cyan: #2bd8ff;
+    --cyan-dim: #0a96b8;
+    --magenta: #ff56e0;
+    --green: #4dffb0;
+    --green-dim: #179e67;
+    --amber: #ffb547;
+    --red: #ff5f7a;
+    --violet: #9f8cff;
+    --line: rgba(120,170,255,.18);
+    --card: rgba(12,22,55,.78);
+    --card-2: rgba(9,16,40,.85);
+    --chip: rgba(43,216,255,.1);
+    --shadow-neon: 0 0 0 1px rgba(43,216,255,.25), 0 0 30px -10px rgba(43,216,255,.35);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg-0); color: var(--ink);
+    font-family: "Inter", "SF Pro Text", -apple-system, system-ui, sans-serif;
+    font-size: 14px; line-height: 1.45;
+    min-height: 100vh;
+  }
+  body {
+    background:
+      radial-gradient(1200px 800px at 15% -5%, rgba(43,216,255,.12), transparent 60%),
+      radial-gradient(1000px 700px at 110% 10%, rgba(255,86,224,.10), transparent 55%),
+      radial-gradient(900px 700px at 50% 120%, rgba(77,255,176,.08), transparent 55%),
+      linear-gradient(180deg, #04060d 0%, #080d23 50%, #04060d 100%);
+    background-attachment: fixed;
+  }
+
+  /* Decorative circuit traces */
+  body::before {
+    content:""; position: fixed; inset: 0; pointer-events: none; opacity: .35;
+    background-image:
+      linear-gradient(transparent 96%, rgba(43,216,255,.07) 100%),
+      linear-gradient(90deg, transparent 96%, rgba(255,86,224,.06) 100%);
+    background-size: 48px 48px, 48px 48px;
+  }
+
+  header.hero {
+    padding: 28px 36px 8px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: end; gap: 24px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(10,16,38,.9), rgba(10,16,38,.5));
+    backdrop-filter: blur(6px);
+  }
+  .title {
+    font-family: "JetBrains Mono","SF Mono", ui-monospace, monospace;
+    font-size: 28px; font-weight: 700; letter-spacing: .5px;
+    background: linear-gradient(90deg, #2bd8ff 0%, #9f8cff 45%, #ff56e0 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    margin: 0 0 6px;
+  }
+  .subtitle { color: var(--ink-dim); font-size: 13px; max-width: 720px; }
+  .title-chip {
+    display: inline-block; font: 11px/1 "JetBrains Mono", ui-monospace, monospace;
+    color: var(--cyan); border: 1px solid rgba(43,216,255,.4);
+    padding: 4px 8px; border-radius: 4px; margin-right: 8px;
+    text-transform: uppercase; letter-spacing: .14em;
+  }
+  .meta { text-align: right; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11px; color: var(--ink-mute); }
+  .meta b { color: var(--cyan); }
+
+  /* Tabs */
+  nav.tabs {
+    display: flex; gap: 2px; padding: 10px 36px 0; border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+  }
+  .tab {
+    appearance: none; background: transparent; color: var(--ink-dim);
+    border: 1px solid transparent; border-bottom: none;
+    padding: 10px 16px; font: 12px/1 "JetBrains Mono", ui-monospace, monospace;
+    letter-spacing: .12em; text-transform: uppercase; cursor: pointer;
+    border-radius: 8px 8px 0 0;
+  }
+  .tab:hover { color: var(--ink); background: rgba(43,216,255,.06); }
+  .tab.active {
+    color: var(--cyan);
+    background: linear-gradient(180deg, rgba(43,216,255,.18), rgba(43,216,255,.03));
+    border-color: rgba(43,216,255,.35);
+    border-bottom: 1px solid var(--bg-0);
+    position: relative; top: 1px;
+    box-shadow: 0 -4px 24px -8px rgba(43,216,255,.4) inset;
+  }
+
+  main.layout {
+    display: grid;
+    grid-template-columns: 340px 1fr 360px;
+    gap: 16px; padding: 16px 24px 20px;
+    align-items: start;
+  }
+  @media (max-width: 1200px) {
+    main.layout { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px 16px 14px;
+    box-shadow: 0 20px 60px -30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.03);
+    backdrop-filter: blur(6px);
+  }
+  .panel h2 {
+    margin: 0 0 12px; font: 600 11px/1 "JetBrains Mono", ui-monospace, monospace;
+    color: var(--cyan); letter-spacing: .16em; text-transform: uppercase;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .panel h2::before {
+    content:""; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--cyan); box-shadow: 0 0 8px var(--cyan);
+  }
+
+  /* Controls */
+  .control { margin-bottom: 12px; }
+  .control .label {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; color: var(--ink-dim); margin-bottom: 6px;
+    font-family: "JetBrains Mono", ui-monospace, monospace; letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .control .hint { color: var(--ink-mute); font-size: 10px; }
+  .seg {
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+    background: rgba(6,11,28,.6); border: 1px solid var(--line);
+    border-radius: 8px; overflow: hidden;
+  }
+  .seg button {
+    appearance: none; background: transparent; color: var(--ink-dim);
+    border: none; padding: 8px 6px; cursor: pointer;
+    font: 600 11px/1.1 "JetBrains Mono", ui-monospace, monospace;
+    letter-spacing: .05em;
+    border-right: 1px solid var(--line);
+    transition: background .15s, color .15s;
+  }
+  .seg button:last-child { border-right: none; }
+  .seg button:hover { color: var(--ink); background: rgba(43,216,255,.05); }
+  .seg button.on {
+    background: linear-gradient(180deg, rgba(43,216,255,.28), rgba(43,216,255,.05));
+    color: var(--cyan);
+    box-shadow: inset 0 0 0 1px rgba(43,216,255,.3), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .seg.danger button.on {
+    background: linear-gradient(180deg, rgba(255,95,122,.28), rgba(255,95,122,.05));
+    color: var(--red);
+    box-shadow: inset 0 0 0 1px rgba(255,95,122,.3);
+  }
+  .seg.warn button.on {
+    background: linear-gradient(180deg, rgba(255,181,71,.28), rgba(255,181,71,.05));
+    color: var(--amber);
+    box-shadow: inset 0 0 0 1px rgba(255,181,71,.3);
+  }
+  .seg.good button.on {
+    background: linear-gradient(180deg, rgba(77,255,176,.22), rgba(77,255,176,.04));
+    color: var(--green);
+    box-shadow: inset 0 0 0 1px rgba(77,255,176,.28);
+  }
+
+  select, input[type="number"], input[type="text"] {
+    width: 100%; background: rgba(6,11,28,.6); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 10px; font: 12px/1.2 "JetBrains Mono", ui-monospace, monospace;
+  }
+  select:focus, input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(43,216,255,.15); }
+
+  /* Visualization */
+  .viz-wrap {
+    background:
+      radial-gradient(600px 360px at 50% 40%, rgba(43,216,255,.08), transparent 70%),
+      var(--card-2);
+    border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px; min-height: 560px;
+    position: relative; overflow: hidden;
+  }
+  .viz-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 8px; padding: 0 4px;
+  }
+  .viz-title {
+    font: 600 13px/1 "JetBrains Mono", ui-monospace, monospace;
+    letter-spacing: .14em; text-transform: uppercase;
+    color: var(--ink);
+  }
+  .viz-title b { color: var(--cyan); }
+  .viz-legend {
+    display: flex; gap: 12px; font-size: 11px; color: var(--ink-dim);
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+  }
+  .dot {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    margin-right: 6px; vertical-align: middle;
+    box-shadow: 0 0 6px currentColor;
+  }
+  .dot.green { background: var(--green); color: var(--green); }
+  .dot.amber { background: var(--amber); color: var(--amber); }
+  .dot.red   { background: var(--red);   color: var(--red); }
+  .dot.cyan  { background: var(--cyan);  color: var(--cyan); }
+  .dot.magenta { background: var(--magenta); color: var(--magenta); }
+  .dot.violet { background: var(--violet); color: var(--violet); }
+
+  /* Tab panes */
+  .pane { display: none; }
+  .pane.active { display: block; animation: fade .25s ease-out; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  /* Verdict */
+  .verdict {
+    border: 1px dashed rgba(43,216,255,.35); border-radius: 10px; padding: 12px;
+    background: linear-gradient(180deg, rgba(43,216,255,.06), transparent);
+    margin-bottom: 10px;
+  }
+  .verdict h3 {
+    margin: 0 0 6px; font: 600 12px/1 "JetBrains Mono", ui-monospace, monospace;
+    color: var(--cyan); letter-spacing: .16em; text-transform: uppercase;
+  }
+  .verdict .cable-class {
+    font: 700 17px/1.2 "JetBrains Mono", ui-monospace, monospace;
+    background: linear-gradient(90deg,#2bd8ff,#9f8cff);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    margin-bottom: 4px;
+  }
+  .verdict .cable-sub { color: var(--ink-dim); font-size: 12px; }
+
+  .kv {
+    display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px;
+    font: 12px/1.4 "JetBrains Mono", ui-monospace, monospace;
+    margin-top: 8px;
+  }
+  .kv dt { color: var(--ink-mute); text-transform: uppercase; letter-spacing: .08em; font-size: 10px; align-self: center; }
+  .kv dd { margin: 0; color: var(--ink); }
+  .kv dd.good { color: var(--green); }
+  .kv dd.bad { color: var(--red); }
+  .kv dd.warn { color: var(--amber); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font: 600 10.5px/1 "JetBrains Mono", ui-monospace, monospace;
+    letter-spacing: .06em;
+    padding: 5px 8px; border-radius: 999px;
+    background: var(--chip); border: 1px solid rgba(43,216,255,.25);
+    color: var(--cyan);
+  }
+  .chip.green { background: rgba(77,255,176,.1); border-color: rgba(77,255,176,.3); color: var(--green); }
+  .chip.red { background: rgba(255,95,122,.1); border-color: rgba(255,95,122,.35); color: var(--red); text-decoration: line-through; text-decoration-color: rgba(255,95,122,.5); }
+  .chip.amber { background: rgba(255,181,71,.1); border-color: rgba(255,181,71,.35); color: var(--amber); }
+  .chip.violet { background: rgba(159,140,255,.1); border-color: rgba(159,140,255,.35); color: var(--violet); }
+  .chip.muted { background: rgba(95,117,157,.1); border-color: rgba(95,117,157,.3); color: var(--ink-mute); }
+
+  .log {
+    margin-top: 8px; padding: 10px; border-radius: 8px;
+    background: rgba(6,11,28,.7); border: 1px solid var(--line);
+    font: 11.5px/1.55 "JetBrains Mono", ui-monospace, monospace;
+    color: var(--ink-dim); max-height: 240px; overflow-y: auto;
+  }
+  .log p { margin: 0 0 6px; }
+  .log .tag {
+    display: inline-block; font-size: 10px; padding: 1px 6px;
+    border-radius: 3px; margin-right: 6px; letter-spacing: .08em;
+    background: rgba(43,216,255,.12); color: var(--cyan);
+  }
+  .log .tag.good { background: rgba(77,255,176,.14); color: var(--green); }
+  .log .tag.bad { background: rgba(255,95,122,.14); color: var(--red); }
+  .log .tag.warn { background: rgba(255,181,71,.14); color: var(--amber); }
+  .log .tag.inf { background: rgba(159,140,255,.14); color: var(--violet); }
+
+  /* Matrix */
+  table.matrix {
+    width: 100%; border-collapse: collapse; font: 11.5px/1.3 "JetBrains Mono", ui-monospace, monospace;
+  }
+  table.matrix th, table.matrix td {
+    padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line);
+  }
+  table.matrix th { color: var(--ink-dim); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: 10px; background: rgba(43,216,255,.05); }
+  table.matrix tr:hover td { background: rgba(43,216,255,.04); }
+  .cell-yes { color: var(--green); }
+  .cell-no { color: var(--red); }
+  .cell-maybe { color: var(--amber); }
+  .cell-excl { color: var(--ink-mute); }
+
+  /* Reference legend pill */
+  .pill {
+    display: inline-block; padding: 2px 7px; border-radius: 999px;
+    background: rgba(43,216,255,.12); color: var(--cyan);
+    font: 10px/1.2 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .05em;
+    border: 1px solid rgba(43,216,255,.25);
+  }
+  .pill.red { background: rgba(255,95,122,.12); color: var(--red); border-color: rgba(255,95,122,.3); }
+  .pill.green { background: rgba(77,255,176,.1); color: var(--green); border-color: rgba(77,255,176,.3); }
+  .pill.amber { background: rgba(255,181,71,.1); color: var(--amber); border-color: rgba(255,181,71,.3); }
+  .pill.violet { background: rgba(159,140,255,.1); color: var(--violet); border-color: rgba(159,140,255,.3); }
+
+  footer.foot {
+    padding: 10px 36px 18px; color: var(--ink-mute); font-size: 11px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    display: flex; justify-content: space-between; gap: 12px;
+    flex-wrap: wrap;
+  }
+  footer.foot .glossary { max-width: 70%; }
+  footer.foot b { color: var(--ink-dim); }
+
+  /* Power profile bars */
+  .bar-row { display: grid; grid-template-columns: 120px 1fr 80px; gap: 10px; align-items: center; margin-bottom: 6px; font-size: 11.5px; font-family: "JetBrains Mono", ui-monospace, monospace;}
+  .bar-row .lbl { color: var(--ink-dim); }
+  .bar-row .val { text-align: right; color: var(--ink); }
+  .bar {
+    position: relative; height: 10px; border-radius: 5px;
+    background: rgba(6,11,28,.7); border: 1px solid var(--line); overflow: hidden;
+  }
+  .bar > span {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    background: linear-gradient(90deg, var(--cyan), var(--violet), var(--magenta));
+    box-shadow: 0 0 10px rgba(43,216,255,.5);
+  }
+  .bar.warn > span { background: linear-gradient(90deg, var(--amber), var(--red)); }
+  .bar.mute > span { background: linear-gradient(90deg, #3b4f77, #5f759d); box-shadow: none; }
+
+  /* SVG node styling */
+  .ring { fill: none; stroke-width: 1.5; opacity: .85; }
+  .ring.obs { stroke: var(--green); filter: drop-shadow(0 0 6px rgba(77,255,176,.7)); }
+  .ring.inf { stroke: var(--cyan); filter: drop-shadow(0 0 6px rgba(43,216,255,.6)); stroke-dasharray: 4 4;}
+  .ring.excl { stroke: var(--red); stroke-dasharray: 6 4; opacity: .7; }
+  .node-label { font: 600 11px/1 "JetBrains Mono", ui-monospace, monospace; fill: var(--ink); letter-spacing: .05em;}
+  .node-label.dim { fill: var(--ink-mute); }
+
+  /* tiny badges in inline text */
+  .k { color: var(--cyan); }
+  .k.m { color: var(--magenta); }
+  .k.g { color: var(--green); }
+  .k.a { color: var(--amber); }
+  .k.r { color: var(--red); }
+  .k.v { color: var(--violet); }
+
+  .small { font-size: 11px; color: var(--ink-dim); }
+  .note { font-size: 11px; color: var(--ink-mute); font-style: italic; margin-top: 6px; }
+
+  hr.sep { border: none; border-top: 1px solid var(--line); margin: 10px 0; }
+
+  /* Export button */
+  .toolbar {
+    display: flex; gap: 6px; align-items: center;
+  }
+  .btn {
+    appearance: none; cursor: pointer;
+    background: linear-gradient(180deg, rgba(43,216,255,.18), rgba(43,216,255,.04));
+    border: 1px solid rgba(43,216,255,.35); color: var(--cyan);
+    padding: 7px 12px; border-radius: 8px; font: 600 11px/1 "JetBrains Mono", ui-monospace, monospace;
+    letter-spacing: .1em; text-transform: uppercase;
+  }
+  .btn:hover { box-shadow: 0 0 0 3px rgba(43,216,255,.15); }
+  .btn.ghost { background: transparent; color: var(--ink-dim); border-color: var(--line); }
+  .btn.ghost:hover { color: var(--ink); border-color: rgba(120,170,255,.45); }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div>
+    <div>
+      <span class="title-chip">Cowork / Mart</span>
+      <span class="title-chip" style="color:var(--magenta);border-color:rgba(255,86,224,.35)">v1.0 · interactive</span>
+    </div>
+    <h1 class="title">USB Chaos Map &amp; Classification Workflow</h1>
+    <p class="subtitle">
+      Turn observable tester data (connector shape, E-Marker, resistance, negotiated trigger) into a
+      defensible cable class, a supported-protocol set, and a power-delivery ceiling &mdash; with the
+      limits of inference made visible, not hidden.
+    </p>
+  </div>
+  <div class="toolbar">
+    <button class="btn ghost" id="btn-reset" title="Reset all inputs">Reset</button>
+    <button class="btn ghost" id="btn-preset-pd240" title="Populate with PD 3.1 EPR / USB4 v2 cable">Preset · USB4 v2 240W</button>
+    <button class="btn ghost" id="btn-preset-dumb" title="Populate with unmarked C-to-C charger cable">Preset · Dumb C-to-C</button>
+    <button class="btn" id="btn-export" title="Copy JSON verdict to clipboard">Export JSON</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button class="tab active" data-pane="map">Ecosystem Map</button>
+  <button class="tab" data-pane="standards">Standards Matrix</button>
+  <button class="tab" data-pane="power">Power Profile</button>
+  <button class="tab" data-pane="altmode">Alt Modes</button>
+  <button class="tab" data-pane="topology">Topology &amp; Roles</button>
+  <button class="tab" data-pane="classes">Device Classes</button>
+  <button class="tab" data-pane="verdict">Verdict &amp; Log</button>
+</nav>
+
+<main class="layout">
+
+  <!-- ========== LEFT: CONTROL PANEL ========== -->
+  <aside class="panel" id="controls">
+    <h2>Tester Inputs</h2>
+
+    <div class="control">
+      <div class="label"><span>Host side connector</span><span class="hint">physical</span></div>
+      <div class="seg" data-group="host">
+        <button data-val="A">Type-A</button>
+        <button data-val="B">Type-B</button>
+        <button data-val="MB">Micro-B</button>
+        <button data-val="C" class="on">Type-C</button>
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="label"><span>Device side connector</span><span class="hint">physical</span></div>
+      <div class="seg" data-group="device">
+        <button data-val="A">Type-A</button>
+        <button data-val="B">Type-B</button>
+        <button data-val="MB">Micro-B</button>
+        <button data-val="L">Lightning</button>
+        <button data-val="C" class="on">Type-C</button>
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="label"><span>E-Marker detected?</span><span class="hint">via SOP&#8242; probe</span></div>
+      <div class="seg good" data-group="emarker">
+        <button data-val="yes">Yes</button>
+        <button data-val="no" class="on">No</button>
+        <button data-val="unk">Unknown</button>
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="label"><span>E-Marker · advertised current</span></div>
+      <div class="seg" data-group="eAmp">
+        <button data-val="3">3 A</button>
+        <button data-val="5">5 A</button>
+        <button data-val="epr">5 A · EPR</button>
+        <button data-val="na" class="on">n/a</button>
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="label"><span>E-Marker · data speed grade</span></div>
+      <div class="seg" data-group="eData">
+        <button data-val="20">USB 2.0</button>
+        <button data-val="g1">Gen 1 (5G)</button>
+        <button data-val="g2">Gen 2 (10G)</button>
+        <button data-val="g2x2">Gen 2x2 (20G)</button>
+        <button data-val="u4">USB4 40G</button>
+        <button data-val="u4v2">USB4 80G</button>
+        <button data-val="na" class="on">n/a</button>
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="label"><span>End-to-end DC resistance</span></div>
+      <div class="seg" data-group="res">
+        <button data-val="S">&lt;50 mΩ (S)</button>
+        <button data-val="A" class="on">&lt;150 mΩ (A)</button>
+        <button data-val="B">&lt;300 mΩ (B)</button>
+        <button data-val="F">&gt;300 mΩ (F)</button>
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="label"><span>Negotiated trigger (observed)</span><span class="hint">handshake</span></div>
+      <div class="seg" data-group="trig">
+        <button data-val="none" class="on">None / BC</button>
+        <button data-val="pd">PD SPR</button>
+        <button data-val="pdepr">PD EPR</button>
+        <button data-val="pps">PPS</button>
+        <button data-val="qc">QC 3/4/5</button>
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="label"><span>Observed link speed</span><span class="hint">LTSSM / PHY</span></div>
+      <div class="seg" data-group="linkSpeed">
+        <button data-val="ls">1.5M</button>
+        <button data-val="fs">12M</button>
+        <button data-val="hs" class="on">480M</button>
+        <button data-val="ss">5G</button>
+        <button data-val="ssp">10G</button>
+        <button data-val="s2x2">20G</button>
+        <button data-val="u40">40G</button>
+        <button data-val="u80">80G</button>
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="label"><span>Markings / certification</span><span class="hint">multi-select</span></div>
+      <div class="seg" data-group="cert" data-multi="1">
+        <button data-val="usbif">USB-IF</button>
+        <button data-val="tb">TB ⚡</button>
+        <button data-val="pd">PD</button>
+        <button data-val="none" class="on">None</button>
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="label"><span>Cable length</span></div>
+      <input type="number" min="0.05" max="30" step="0.1" value="1.0" id="length" />
+    </div>
+
+    <div class="control">
+      <div class="label"><span>Active / Optical?</span></div>
+      <div class="seg" data-group="active">
+        <button data-val="p" class="on">Passive</button>
+        <button data-val="a">Active (re-timer)</button>
+        <button data-val="o">Optical (AOC)</button>
+      </div>
+    </div>
+
+    <hr class="sep"/>
+    <div class="small">
+      Inputs drive <b style="color:var(--cyan)">every</b> tab. Where inference is ambiguous, the map
+      marks the region <span class="pill amber">inferred supported</span> or <span class="pill red">inferred unsupported</span>
+      instead of pretending to know.
+    </div>
+  </aside>
+
+  <!-- ========== CENTER: VISUALIZATION ========== -->
+  <section class="viz-wrap">
+    <div class="viz-header">
+      <div class="viz-title" id="vizTitle">Ecosystem Map · <b id="vizCableName">Baseline C-to-C</b></div>
+      <div class="viz-legend">
+        <span><span class="dot green"></span>Observable</span>
+        <span><span class="dot cyan"></span>Inferred supported</span>
+        <span><span class="dot red"></span>Inferred unsupported</span>
+        <span><span class="dot" style="background:var(--ink-mute);color:var(--ink-mute)"></span>Excluded</span>
+      </div>
+    </div>
+
+    <!-- PANE: MAP -->
+    <div class="pane active" data-pane="map">
+      <svg id="svgMap" viewBox="0 0 900 560" width="100%" height="560" aria-label="USB ecosystem map">
+        <defs>
+          <radialGradient id="bgGrad" cx="50%" cy="45%" r="70%">
+            <stop offset="0" stop-color="#0e1a42" stop-opacity=".6"/>
+            <stop offset="1" stop-color="#05070f" stop-opacity="0"/>
+          </radialGradient>
+          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="3" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <rect x="0" y="0" width="900" height="560" fill="url(#bgGrad)"/>
+        <!-- rings: Data, Power, Alt-Mode, Certification -->
+        <g id="mapRings"></g>
+        <g id="mapNodes"></g>
+        <g id="mapLabels"></g>
+      </svg>
+    </div>
+
+    <!-- PANE: STANDARDS -->
+    <div class="pane" data-pane="standards">
+      <table class="matrix" id="tblStandards">
+        <thead>
+          <tr>
+            <th>Version</th><th>Marketing</th><th>Signal rate</th><th>Encoding</th><th>Year</th>
+            <th>Supported by this cable?</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <p class="note">"Supported" means the combination of the two connectors, E-Marker declarations, and observed link speed makes this version physically achievable end-to-end. Downstream devices still have to actually implement the version.</p>
+    </div>
+
+    <!-- PANE: POWER -->
+    <div class="pane" data-pane="power">
+      <div id="powerBars"></div>
+      <hr class="sep"/>
+      <div class="small" id="powerNotes"></div>
+    </div>
+
+    <!-- PANE: ALT MODES -->
+    <div class="pane" data-pane="altmode">
+      <table class="matrix" id="tblAlt">
+        <thead>
+          <tr>
+            <th>Alt Mode</th><th>Requires</th><th>Max bandwidth</th><th>Supported?</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <!-- PANE: TOPOLOGY -->
+    <div class="pane" data-pane="topology">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="panel" style="background:rgba(6,11,28,.5)">
+          <h2>Host · Hub · Device</h2>
+          <div class="small">
+            USB is a <b class="k">tiered star</b> with the host at the root. Each hub adds a tier,
+            up to <b class="k">5 external hubs</b> and <b class="k">127 addresses</b> per bus.
+            Hubs carry a single TT or multi-TT for 2.0 transactions, and are <b class="k">dual-bus</b>
+            for 3.x (2.0 and SS buses are independent).
+          </div>
+          <div id="topoNotes" class="log" style="margin-top:8px"></div>
+        </div>
+        <div class="panel" style="background:rgba(6,11,28,.5)">
+          <h2>Roles &amp; Controllers</h2>
+          <div class="small">
+            <div><b class="k">Host controllers:</b> UHCI / OHCI (1.x) → EHCI (2.0) → xHCI (3.x / USB4 host router).</div>
+            <div style="margin-top:6px"><b class="k">OTG / DRD:</b> SRP, HNP, RSP (PD-based role swap).</div>
+            <div style="margin-top:6px"><b class="k">Power role:</b> Source / Sink / DRP.</div>
+            <div style="margin-top:6px"><b class="k">Data role:</b> DFP / UFP / DRD.</div>
+          </div>
+          <div class="chips" style="margin-top:8px" id="topoChips"></div>
+        </div>
+      </div>
+      <div style="margin-top:12px" class="panel">
+        <h2>Transfer Types (endpoints)</h2>
+        <div class="chips">
+          <span class="chip">Control &mdash; enumeration &amp; config</span>
+          <span class="chip violet">Bulk &mdash; mass storage, printers</span>
+          <span class="chip amber">Interrupt &mdash; HID, short low-latency</span>
+          <span class="chip green">Isochronous &mdash; audio/video real-time</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- PANE: DEVICE CLASSES -->
+    <div class="pane" data-pane="classes">
+      <table class="matrix" id="tblClasses">
+        <thead>
+          <tr><th>Code</th><th>Class</th><th>Examples</th><th>Min speed</th><th>Reachable on this cable?</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <p class="note">All device classes travel over any USB cable that supports at least their minimum data rate. The cable classification only excludes classes that need bandwidth above the cable's ceiling.</p>
+    </div>
+
+    <!-- PANE: VERDICT -->
+    <div class="pane" data-pane="verdict">
+      <div class="verdict">
+        <h3>Cable Classification</h3>
+        <div class="cable-class" id="vBigName">&mdash;</div>
+        <div class="cable-sub" id="vBigSub">&mdash;</div>
+      </div>
+      <dl class="kv" id="vKv"></dl>
+      <div class="log" id="vLog"></div>
+    </div>
+  </section>
+
+  <!-- ========== RIGHT: CLASSIFICATION RESULT ========== -->
+  <aside class="panel" id="result">
+    <h2>Classification Result</h2>
+
+    <div class="verdict">
+      <h3>Cable class</h3>
+      <div class="cable-class" id="cableName">&mdash;</div>
+      <div class="cable-sub" id="cableSub">&mdash;</div>
+    </div>
+
+    <dl class="kv" id="kv">
+      <dt>Max data</dt><dd id="kvData">&mdash;</dd>
+      <dt>Max power</dt><dd id="kvPower">&mdash;</dd>
+      <dt>Alt modes</dt><dd id="kvAlt">&mdash;</dd>
+      <dt>Observable</dt><dd id="kvObs">&mdash;</dd>
+      <dt>Inferred ✔</dt><dd id="kvInf" class="good">&mdash;</dd>
+      <dt>Excluded ✘</dt><dd id="kvExcl" class="bad">&mdash;</dd>
+    </dl>
+
+    <hr class="sep"/>
+    <h2>Inference Log</h2>
+    <div class="log" id="log"></div>
+  </aside>
+</main>
+
+<footer class="foot">
+  <div class="glossary">
+    <b>Glossary:</b>
+    <span class="pill">SOP&#8242;</span> cable-end PD probe ·
+    <span class="pill">E-Marker</span> cable-identifying chip ·
+    <span class="pill">SPR</span> Standard Power Range (≤100W) ·
+    <span class="pill">EPR</span> Extended Power Range (≤240W, PD 3.1) ·
+    <span class="pill">PPS</span> Programmable Power Supply ·
+    <span class="pill">AVS</span> Adjustable Voltage Supply (PD 3.2) ·
+    <span class="pill">Gen 2x2</span> two-lane 10G = 20G ·
+    <span class="pill">xHCI</span> eXtensible Host Controller Interface ·
+    <span class="pill">UFP</span>/<span class="pill">DFP</span> upstream/downstream facing port ·
+    <span class="pill">DRD</span> dual role device
+  </div>
+  <div style="text-align:right">
+    <b>Map legend:</b>
+    <span class="pill green">Observable</span>
+    <span class="pill">Inferred ✔</span>
+    <span class="pill red">Inferred ✘</span>
+    <span class="pill amber">Ambiguous</span>
+  </div>
+</footer>
+
+<script>
+/* ========================================================================
+   USB CHAOS MAP · classifier & visualizer
+   ------------------------------------------------------------------------
+   All inference is in pure data → verdict. No backend.
+   ======================================================================== */
+
+const state = {
+  host: 'C', device: 'C',
+  emarker: 'no', eAmp: 'na', eData: 'na',
+  res: 'A', trig: 'none', linkSpeed: 'hs',
+  cert: new Set(['none']),
+  active: 'p',
+  length: 1.0,
+};
+
+/* ------------ UI wiring ------------ */
+function wireSegments() {
+  document.querySelectorAll('.seg').forEach(seg => {
+    const group = seg.dataset.group;
+    const multi = seg.dataset.multi === '1';
+    seg.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.val;
+        if (multi) {
+          const s = state[group];
+          // "none" exclusive
+          if (val === 'none') { s.clear(); s.add('none'); }
+          else {
+            s.delete('none');
+            if (s.has(val)) s.delete(val); else s.add(val);
+            if (s.size === 0) s.add('none');
+          }
+          seg.querySelectorAll('button').forEach(b => {
+            b.classList.toggle('on', s.has(b.dataset.val));
+          });
+        } else {
+          state[group] = val;
+          seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+        }
+        recompute();
+      });
+    });
+  });
+  document.getElementById('length').addEventListener('input', e => {
+    state.length = parseFloat(e.target.value) || 1.0;
+    recompute();
+  });
+}
+
+function wireTabs() {
+  document.querySelectorAll('#tabs .tab').forEach(t => {
+    t.addEventListener('click', () => {
+      document.querySelectorAll('#tabs .tab').forEach(x => x.classList.remove('active'));
+      t.classList.add('active');
+      const target = t.dataset.pane;
+      document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.dataset.pane === target));
+      // update viz title on tab change
+      document.getElementById('vizTitle').innerHTML =
+        ({
+          map: 'Ecosystem Map · <b id="vizCableName"></b>',
+          standards: 'Standards Matrix · <b id="vizCableName"></b>',
+          power: 'Power Profile · <b id="vizCableName"></b>',
+          altmode: 'Alt Modes · <b id="vizCableName"></b>',
+          topology: 'Topology &amp; Roles · <b id="vizCableName"></b>',
+          classes: 'Device Classes · <b id="vizCableName"></b>',
+          verdict: 'Verdict &amp; Log · <b id="vizCableName"></b>',
+        }[target]);
+      recompute(); // repaint so vizCableName is filled
+    });
+  });
+}
+
+function wireToolbar() {
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    applyPreset({
+      host:'C', device:'C', emarker:'no', eAmp:'na', eData:'na',
+      res:'A', trig:'none', linkSpeed:'hs', cert:['none'], active:'p', length:1.0
+    });
+  });
+  document.getElementById('btn-preset-dumb').addEventListener('click', () => {
+    applyPreset({
+      host:'C', device:'C', emarker:'no', eAmp:'na', eData:'na',
+      res:'A', trig:'none', linkSpeed:'hs', cert:['none'], active:'p', length:1.0
+    });
+  });
+  document.getElementById('btn-preset-pd240').addEventListener('click', () => {
+    applyPreset({
+      host:'C', device:'C', emarker:'yes', eAmp:'epr', eData:'u4v2',
+      res:'S', trig:'pdepr', linkSpeed:'u80', cert:['usbif','tb','pd'], active:'a', length:0.8
+    });
+  });
+  document.getElementById('btn-export').addEventListener('click', () => {
+    const v = classify(state);
+    const payload = {
+      inputs: {...state, cert: [...state.cert]},
+      verdict: v,
+      timestamp: new Date().toISOString()
+    };
+    const txt = JSON.stringify(payload, null, 2);
+    navigator.clipboard?.writeText(txt);
+    alert('Verdict JSON copied to clipboard.\n\n' + txt);
+  });
+}
+
+function applyPreset(p) {
+  Object.assign(state, p);
+  state.cert = new Set(p.cert || ['none']);
+  // paint buttons
+  document.querySelectorAll('.seg').forEach(seg => {
+    const g = seg.dataset.group;
+    seg.querySelectorAll('button').forEach(b => {
+      const v = b.dataset.val;
+      const on = seg.dataset.multi === '1' ? state[g].has(v) : state[g] === v;
+      b.classList.toggle('on', on);
+    });
+  });
+  document.getElementById('length').value = state.length;
+  recompute();
+}
+
+/* ========================================================================
+   Classification Engine
+   ======================================================================== */
+
+// map segment values to human text
+const CONN = { A:'Type-A', B:'Type-B', MB:'Micro-B', C:'Type-C', L:'Lightning' };
+const SPEED_LABEL = {
+  ls:'Low-Speed 1.5 Mbps', fs:'Full-Speed 12 Mbps', hs:'High-Speed 480 Mbps',
+  ss:'SuperSpeed 5 Gbps', ssp:'SuperSpeed+ 10 Gbps', s2x2:'SS 20 Gbps (2 lanes)',
+  u40:'USB4 40 Gbps', u80:'USB4 v2 · 80 Gbps'
+};
+const SPEED_BPS = {
+  ls: 1.5e6, fs: 12e6, hs: 480e6, ss: 5e9, ssp: 10e9, s2x2: 20e9, u40: 40e9, u80: 80e9
+};
+
+function classify(s) {
+  const log = [];
+  const supported = new Set();
+  const unsupported = new Set();
+  const excluded = new Set();
+  const observable = new Set();
+
+  const isCC = s.host === 'C' && s.device === 'C';
+  const hasC = s.host === 'C' || s.device === 'C';
+  const hasLightning = s.host === 'L' || s.device === 'L';
+
+  /* ---------------- Observable data ---------------- */
+  observable.add(`Host: ${CONN[s.host]}`);
+  observable.add(`Device: ${CONN[s.device]}`);
+  observable.add(`E-Marker: ${s.emarker}`);
+  observable.add(`Resistance grade: ${s.res}`);
+  observable.add(`Length: ${s.length} m`);
+  observable.add(`Trigger: ${s.trig}`);
+  observable.add(`Link speed: ${SPEED_LABEL[s.linkSpeed]}`);
+  observable.add(`Active: ${{p:'passive',a:'active',o:'optical'}[s.active]}`);
+
+  /* ---------------- Physical exclusions ---------------- */
+  if (!isCC) {
+    excluded.add('USB-C Alt Modes (DP/TB/HDMI) require C-to-C');
+    excluded.add('PD 3.0 EPR / 240 W (needs C-to-C + 5A EPR E-Marker)');
+    log.push({tag:'bad', text:`Ends are ${CONN[s.host]} ↔ ${CONN[s.device]} → Alt Modes and PD EPR are physically excluded.`});
+  }
+  if (hasLightning) {
+    excluded.add('USB 3.x SuperSpeed (Lightning tops out at USB 2.0 HS)');
+    excluded.add('USB PD negotiation (Apple 2C controller, non-standard)');
+    log.push({tag:'bad', text:`Lightning end → data ceiling is <b>USB 2.0 (480 Mbps)</b>; power is limited by Apple's 2C rules, typically ≤ 27W.`});
+  }
+  if (s.host === 'MB' || s.device === 'MB') {
+    if (s.eData !== 'g1' && s.eData !== 'g2') {
+      excluded.add('Micro-B SuperSpeed (requires the 10-pin SS micro-B variant)');
+      log.push({tag:'warn', text:`Micro-B present. Standard 5-pin variant caps at USB 2.0; only the 10-pin SS Micro-B supports SuperSpeed.`});
+    }
+  }
+  if (s.host === 'B' || s.device === 'B') {
+    excluded.add('Alt Modes (Type-B is not reversible; no CC channel)');
+  }
+
+  /* ---------------- Data ceiling ---------------- */
+  // Rule chain for C-to-C
+  let maxData = 'USB 2.0 (480 Mbps)';   // safe baseline on any plain C-to-C
+  let maxDataBps = 480e6;
+  let maxDataKey = 'hs';
+
+  if (isCC) {
+    if (s.emarker === 'yes') {
+      const m = {g1:'ss', g2:'ssp', g2x2:'s2x2', u4:'u40', u4v2:'u80', 20:'hs', na:'hs'}[s.eData] || 'hs';
+      maxDataKey = m;
+      maxData = SPEED_LABEL[m];
+      maxDataBps = SPEED_BPS[m];
+      if (s.eData === 'na') {
+        log.push({tag:'warn', text:`E-Marker present but data grade unspecified → assumed USB 2.0 for safety. Observed link speed will override.`});
+      }
+    } else if (s.emarker === 'no') {
+      // Unmarked C-to-C: USB-IF spec allows USB 2.0 only for charge-through
+      maxDataKey = 'hs'; maxData = SPEED_LABEL.hs; maxDataBps = 480e6;
+      unsupported.add('USB 3.x / USB4 (unmarked C-to-C → 2.0 only)');
+      log.push({tag:'inf', text:`No E-Marker on C-to-C → USB-IF safe baseline is <b>USB 2.0 only</b>. SuperSpeed lanes may or may not be wired.`});
+    } else {
+      // unknown
+      log.push({tag:'warn', text:`E-Marker state unknown → keeping data inference at 2.0 pending probe.`});
+    }
+  } else if (s.host === 'A' || s.device === 'A') {
+    // Type-A end limits to what the A plug supports
+    if (s.eData === 'g1' || s.eData === 'g2') {
+      maxDataKey = s.eData === 'g1' ? 'ss' : 'ssp';
+      maxData = SPEED_LABEL[maxDataKey]; maxDataBps = SPEED_BPS[maxDataKey];
+    } else {
+      maxDataKey = 'hs'; maxData = SPEED_LABEL.hs; maxDataBps = 480e6;
+    }
+    excluded.add('USB 3.2 Gen 2x2 (no Type-A connector definition)');
+    excluded.add('USB4 (USB4 is C-to-C only)');
+  } else if (hasLightning) {
+    maxDataKey='hs'; maxData = SPEED_LABEL.hs; maxDataBps = 480e6;
+  }
+
+  // Reconcile with observed link speed
+  if (SPEED_BPS[s.linkSpeed] > maxDataBps) {
+    log.push({tag:'bad', text:`Observed link speed <b>${SPEED_LABEL[s.linkSpeed]}</b> exceeds inferred ceiling <b>${maxData}</b>. Either the E-Marker is misreported or the cable is mis-classified.`});
+    maxDataKey = s.linkSpeed; maxData = SPEED_LABEL[s.linkSpeed] + ' (observed, trusted)'; maxDataBps = SPEED_BPS[s.linkSpeed];
+  } else if (SPEED_BPS[s.linkSpeed] < maxDataBps) {
+    log.push({tag:'inf', text:`Observed <b>${SPEED_LABEL[s.linkSpeed]}</b> is below cable ceiling ${maxData}; link trained conservatively or peer is slower.`});
+  }
+
+  /* ---------------- Power ceiling ---------------- */
+  let maxPowerW = 0;
+  let powerBand = 'baseline';
+  if (!isCC && s.host !== 'C' && s.device !== 'C') {
+    // Pure A/B/MB
+    if (s.host === 'A' && (s.device === 'B' || s.device === 'MB')) {
+      maxPowerW = s.emarker === 'yes' ? 7.5 : 4.5;
+    } else {
+      maxPowerW = 4.5; // USB 3.0 900 mA
+    }
+  } else if (hasLightning) {
+    maxPowerW = 27; // iPhone fast charge ceiling typical
+    powerBand = 'apple-2c';
+  } else if (isCC) {
+    if (s.emarker === 'no' || s.emarker === 'unk') {
+      maxPowerW = 15; // 5V/3A default
+      unsupported.add('≥20 V · 60 W (needs E-Marker declaring 3 A+)');
+      unsupported.add('≥100 W / PD SPR peak');
+      unsupported.add('PD EPR (240 W)');
+    } else {
+      if (s.eAmp === '3')   maxPowerW = 60;   // 20V/3A
+      if (s.eAmp === '5')   maxPowerW = 100;  // 20V/5A SPR
+      if (s.eAmp === 'epr') maxPowerW = 240;  // 48V/5A EPR
+      if (s.eAmp === 'na')  maxPowerW = 15;
+      powerBand = s.eAmp === 'epr' ? 'epr' : (s.eAmp === '5' ? 'spr' : 'baseline');
+    }
+  } else if (hasC) {
+    // A-to-C or C-to-A
+    maxPowerW = 15; // 3A typical
+    unsupported.add('PD ≥ 20 V (A-to-C charging beyond 15 W is out-of-spec)');
+    log.push({tag:'warn', text:`Asymmetric A/C cable. USB-IF spec forbids Rp-to-5V advertising > 3 A; cheap A-to-C cables that do this can damage hosts (Benson Leung 2015 era).`});
+  }
+
+  // Reconcile with trigger
+  if (s.trig === 'pdepr' && maxPowerW < 100) {
+    log.push({tag:'bad', text:`Trigger reports <b>PD EPR</b> but cable class only supports ${maxPowerW} W. Either the E-Marker is lying, the source is coercing non-compliant delivery, or the handshake is misread.`});
+  }
+  if (s.trig === 'qc') {
+    log.push({tag:'warn', text:`Qualcomm Quick Charge is proprietary (non-USB-IF). Handshake runs on D+/D- and is incompatible with PD on the same contact pair.`});
+  }
+  if (s.trig === 'pps' && s.emarker !== 'yes') {
+    log.push({tag:'warn', text:`PPS observed without E-Marker — valid only up to 3 A. PPS @ 5 A requires a marked cable.`});
+  }
+
+  /* ---------------- Alt Modes ---------------- */
+  const altModes = [];
+  if (isCC) {
+    if (s.emarker === 'yes' && (s.eData === 'g2' || s.eData === 'g2x2' || s.eData === 'u4' || s.eData === 'u4v2')) {
+      altModes.push('DP Alt Mode (DP 1.4/2.0)');
+      if (s.cert.has('tb') || s.eData === 'u4' || s.eData === 'u4v2') altModes.push('Thunderbolt 3/4' + (s.eData==='u4v2' ? '/5' : ''));
+      altModes.push('USB4 tunneling (DP, USB 3.x, PCIe)');
+    } else if (s.emarker === 'yes' && s.eData === 'g1') {
+      altModes.push('DP Alt Mode (limited to DP 1.2 / 4K30)');
+    } else {
+      unsupported.add('DisplayPort Alt Mode (needs ≥Gen 2 marked cable)');
+      unsupported.add('Thunderbolt (needs TB-marked or USB4 cable)');
+    }
+    // Dead alt modes (note only)
+    excluded.add('HDMI Alt Mode · deprecated');
+    excluded.add('MHL Alt Mode · deprecated');
+    excluded.add('VirtualLink · dead');
+  }
+
+  /* ---------------- Cable class name ---------------- */
+  let className = '';
+  let classSub  = '';
+
+  if (hasLightning) { className = 'Apple Lightning ↔ ' + CONN[s.host === 'L' ? s.device : s.host]; classSub = 'Proprietary; USB 2.0 data; MFi-gated'; }
+  else if (!isCC && (s.host === 'A' || s.device === 'A') && (s.host === 'B' || s.device === 'B' || s.host === 'MB' || s.device === 'MB')) {
+    className = `USB ${s.eData === 'g2' ? '3.2 Gen 2' : s.eData === 'g1' ? '3.2 Gen 1' : '2.0'} A↔${s.host === 'B' || s.device === 'B' ? 'B' : 'Micro-B'}`;
+    classSub = 'Legacy peripheral cable';
+  } else if (s.host === 'A' || s.device === 'A') {
+    className = `USB ${s.eData === 'g2' ? '3.2 Gen 2' : s.eData === 'g1' ? '3.2 Gen 1' : '2.0'} A↔C`;
+    classSub = 'Asymmetric · capped at Type-A electrical';
+  } else if (isCC) {
+    if (s.emarker === 'no') { className = 'Baseline C-to-C'; classSub = 'Charge-through only, USB 2.0 data, 15 W'; }
+    else {
+      const band = s.eData === 'u4v2' ? 'USB4 v2 · 80 Gbps' :
+                   s.eData === 'u4'   ? 'USB4 · 40 Gbps' :
+                   s.eData === 'g2x2' ? 'USB 3.2 · 20 Gbps' :
+                   s.eData === 'g2'   ? 'USB 3.2 Gen 2 · 10 Gbps' :
+                   s.eData === 'g1'   ? 'USB 3.2 Gen 1 · 5 Gbps' : 'USB 2.0';
+      const pwr  = s.eAmp === 'epr' ? 'PD 3.1 EPR · 240 W' : s.eAmp === '5' ? 'PD SPR · 100 W' : s.eAmp === '3' ? 'PD · 60 W' : '15 W';
+      className = `C-to-C · ${band}`;
+      classSub = `${pwr}${s.cert.has('tb') ? ' · Thunderbolt certified' : ''}${s.active !== 'p' ? ' · ' + (s.active==='a'?'active':'optical') : ''}`;
+    }
+  } else {
+    className = `${CONN[s.host]}↔${CONN[s.device]}`;
+    classSub = 'Legacy cable';
+  }
+
+  /* ---------------- Length sanity ---------------- */
+  const L = s.length;
+  if (isCC && s.eData === 'u4' && s.active === 'p' && L > 0.8)
+    log.push({tag:'bad', text:`USB4 40G passive cable >0.8 m is out-of-spec; expect link drop to USB 3.2 Gen 2.`});
+  if (isCC && s.eData === 'u4v2' && s.active === 'p')
+    log.push({tag:'bad', text:`USB4 v2 · 80 Gbps requires an <b>active</b> cable. Passive ≥ 0.8 m will never train.`});
+  if (isCC && s.eData === 'g2' && s.active === 'p' && L > 1.0)
+    log.push({tag:'warn', text:`10 Gbps passive cables over 1 m are marginal; re-timer recommended.`});
+
+  /* ---------------- Fill inferred supported ---------------- */
+  if (isCC) {
+    if (maxDataBps >= 480e6) supported.add('USB 2.0 (480 Mbps)');
+    if (maxDataBps >= 5e9)   supported.add('USB 3.2 Gen 1 (5 Gbps)');
+    if (maxDataBps >= 10e9)  supported.add('USB 3.2 Gen 2 (10 Gbps)');
+    if (maxDataBps >= 20e9)  supported.add('USB 3.2 Gen 2x2 (20 Gbps)');
+    if (maxDataBps >= 40e9)  supported.add('USB4 (40 Gbps)');
+    if (maxDataBps >= 80e9)  supported.add('USB4 v2.0 (80 Gbps)');
+    if (maxPowerW >= 15)   supported.add('PD · 5V/3A · 15 W');
+    if (maxPowerW >= 27)   supported.add('PD · 9V/3A · 27 W');
+    if (maxPowerW >= 60)   supported.add('PD · 20V/3A · 60 W');
+    if (maxPowerW >= 100)  supported.add('PD SPR · 20V/5A · 100 W');
+    if (maxPowerW >= 240)  supported.add('PD EPR · 48V/5A · 240 W');
+    altModes.forEach(a => supported.add(a));
+  } else if (s.host === 'A' || s.device === 'A') {
+    if (maxDataBps >= 480e6) supported.add('USB 2.0 (480 Mbps)');
+    if (maxDataBps >= 5e9)   supported.add('USB 3.2 Gen 1 (5 Gbps)');
+    if (maxDataBps >= 10e9)  supported.add('USB 3.2 Gen 2 (10 Gbps)');
+    supported.add('Legacy BC 1.2 charging (up to 7.5 W)');
+  }
+
+  /* ---------------- Summaries ---------------- */
+  return {
+    className, classSub,
+    maxData, maxDataKey, maxDataBps,
+    maxPowerW, powerBand,
+    altModes,
+    supported: [...supported],
+    unsupported: [...unsupported],
+    excluded: [...excluded],
+    observable: [...observable],
+    log,
+    // flags for UI
+    isCC, hasC, hasLightning,
+  };
+}
+
+/* ========================================================================
+   Rendering
+   ======================================================================== */
+function recompute() {
+  const v = classify(state);
+
+  // header of center viz
+  const cn = document.getElementById('vizCableName');
+  if (cn) cn.textContent = v.className;
+
+  // right sidebar
+  document.getElementById('cableName').textContent = v.className;
+  document.getElementById('cableSub').textContent  = v.classSub;
+  document.getElementById('kvData').textContent    = v.maxData;
+  document.getElementById('kvPower').textContent   = v.maxPowerW ? `${v.maxPowerW} W (${v.powerBand})` : '—';
+  document.getElementById('kvAlt').innerHTML       = v.altModes.length ? v.altModes.map(a=>`<span class="chip green">${a}</span>`).join(' ') : '<span class="chip red">none</span>';
+  document.getElementById('kvObs').innerHTML       = v.observable.map(x=>`<span class="chip">${x}</span>`).join(' ');
+  document.getElementById('kvInf').innerHTML       = v.supported.map(x=>`<span class="chip green">${x}</span>`).join(' ') || '—';
+  document.getElementById('kvExcl').innerHTML      = [...v.unsupported, ...v.excluded].map(x=>`<span class="chip red">${x}</span>`).join(' ') || '—';
+
+  const log = document.getElementById('log');
+  log.innerHTML = v.log.map(l => `<p><span class="tag ${l.tag==='good'?'good':l.tag==='bad'?'bad':l.tag==='warn'?'warn':l.tag==='inf'?'inf':''}">${l.tag.toUpperCase()}</span>${l.text}</p>`).join('') || '<p style="color:var(--ink-mute)">No warnings — cable inference is internally consistent.</p>';
+
+  // verdict tab
+  document.getElementById('vBigName').textContent = v.className;
+  document.getElementById('vBigSub').textContent  = v.classSub;
+  const vkv = document.getElementById('vKv');
+  vkv.innerHTML = `
+    <dt>Max data</dt><dd>${v.maxData}</dd>
+    <dt>Max power</dt><dd>${v.maxPowerW} W · ${v.powerBand}</dd>
+    <dt>Alt modes</dt><dd>${v.altModes.length ? v.altModes.join(', ') : 'none'}</dd>
+    <dt class="good">Supported</dt><dd>${v.supported.join(' · ') || '—'}</dd>
+    <dt class="warn">Inferred ✘</dt><dd>${v.unsupported.join(' · ') || '—'}</dd>
+    <dt class="bad">Excluded ✘</dt><dd>${v.excluded.join(' · ') || '—'}</dd>
+  `;
+  document.getElementById('vLog').innerHTML = log.innerHTML;
+
+  drawMap(v);
+  drawStandards(v);
+  drawPower(v);
+  drawAltModes(v);
+  drawTopology(v);
+  drawClasses(v);
+}
+
+/* ----- MAP ----- */
+function drawMap(v) {
+  const rings = document.getElementById('mapRings');
+  const nodes = document.getElementById('mapNodes');
+  const labels = document.getElementById('mapLabels');
+  rings.innerHTML = ''; nodes.innerHTML = ''; labels.innerHTML = '';
+
+  // Draw 4 concentric rings: Data, Power, Alt, Certification — ceiling-proportional
+  const cx = 450, cy = 280;
+  const dataPct  = Math.log10(Math.max(v.maxDataBps,1) / 480e6) / Math.log10(80e9 / 480e6);
+  const powerPct = v.maxPowerW / 240;
+  const altPct   = Math.min(v.altModes.length / 3, 1);
+  const certPct  = (state.cert.has('usbif')?.33:0) + (state.cert.has('tb')?.33:0) + (state.cert.has('pd')?.34:0);
+
+  const mkRing = (r, pct, cls, labelOuter, labelInner, color) => {
+    // outer unreachable ring (dashed red)
+    rings.innerHTML += `
+      <circle cx="${cx}" cy="${cy}" r="${r}" class="ring ${cls}"/>
+      <circle cx="${cx}" cy="${cy}" r="${Math.max(r*pct, 10)}" fill="${color}" fill-opacity=".12" stroke="${color}" stroke-width="1.5" stroke-opacity=".9" filter="url(#glow)"/>
+    `;
+    labels.innerHTML += `<text x="${cx}" y="${cy - r - 6}" text-anchor="middle" class="node-label dim">${labelOuter}</text>`;
+  };
+
+  mkRing(230, Math.max(dataPct,0.08),  'excl', 'DATA CEILING',   'OBS', 'var(--cyan)');
+  mkRing(175, Math.max(powerPct,0.08), 'excl', 'POWER CEILING',  '',    'var(--magenta)');
+  mkRing(120, Math.max(altPct,0.05),   'excl', 'ALT MODES',      '',    'var(--violet)');
+  mkRing(65,  Math.max(certPct,0.1),   'excl', 'CERTIFICATION',  '',    'var(--green)');
+
+  // core node: the connector
+  const conn = state.host === 'C' ? '◎' : state.host === 'A' ? '▯' : state.host === 'MB' ? '▭' : '◫';
+  nodes.innerHTML += `
+    <circle cx="${cx}" cy="${cy}" r="30" fill="#060a1a" stroke="var(--cyan)" stroke-width="2" filter="url(#glow)"/>
+    <text x="${cx}" y="${cy+6}" text-anchor="middle" style="font:700 18px 'JetBrains Mono',monospace;fill:var(--cyan)">${CONN[state.host][0]}↔${CONN[state.device][0]}</text>
+  `;
+
+  // spoke labels for observable
+  const spokes = [
+    {a: -110, t: `HOST ${CONN[state.host]}`, col: 'var(--green)'},
+    {a: -70,  t: `DEV  ${CONN[state.device]}`, col: 'var(--green)'},
+    {a: -30,  t: `E-MARK ${state.emarker.toUpperCase()}`, col: state.emarker==='yes' ? 'var(--green)' : 'var(--amber)'},
+    {a:  10,  t: `RES ${state.res}`, col: state.res==='F' ? 'var(--red)' : 'var(--green)'},
+    {a:  50,  t: `TRIG ${state.trig.toUpperCase()}`, col: 'var(--cyan)'},
+    {a:  90,  t: `OBS ${SPEED_LABEL[state.linkSpeed].split(' ')[0]}`, col: 'var(--green)'},
+    {a: 130,  t: state.active === 'p' ? 'PASSIVE' : state.active==='a'?'ACTIVE':'OPTICAL', col: 'var(--violet)'},
+    {a: 170,  t: `${state.length}m`, col: 'var(--ink-dim)'}
+  ];
+  spokes.forEach(sp => {
+    const rad = sp.a * Math.PI/180;
+    const r1 = 30, r2 = 235;
+    const x1 = cx + Math.cos(rad)*r1, y1 = cy + Math.sin(rad)*r1;
+    const x2 = cx + Math.cos(rad)*r2, y2 = cy + Math.sin(rad)*r2;
+    nodes.innerHTML += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${sp.col}" stroke-opacity=".4" stroke-width="1"/>`;
+    const lx = cx + Math.cos(rad)*(r2+12), ly = cy + Math.sin(rad)*(r2+12);
+    const anchor = sp.a > -90 && sp.a < 90 ? 'start' : 'end';
+    nodes.innerHTML += `<text x="${lx}" y="${ly}" text-anchor="${anchor}" class="node-label" style="fill:${sp.col}">${sp.t}</text>`;
+  });
+
+  // right-side badge column: class + ceilings
+  const badge = (x, y, big, small, col) => `
+    <rect x="${x}" y="${y}" rx="6" ry="6" width="200" height="46" fill="rgba(6,11,28,.7)" stroke="${col}" stroke-opacity=".5"/>
+    <text x="${x+12}" y="${y+18}" style="font:600 11px 'JetBrains Mono',monospace;fill:${col};letter-spacing:.1em">${small.toUpperCase()}</text>
+    <text x="${x+12}" y="${y+36}" style="font:700 14px 'JetBrains Mono',monospace;fill:var(--ink)">${big}</text>
+  `;
+
+  labels.innerHTML += badge(700, 30, v.className.length > 26 ? v.className.slice(0,24)+'…' : v.className, 'cable class', 'var(--cyan)');
+  labels.innerHTML += badge(700, 90, v.maxData, 'data ceiling', 'var(--magenta)');
+  labels.innerHTML += badge(700, 150, v.maxPowerW + ' W', 'power ceiling', 'var(--amber)');
+  labels.innerHTML += badge(700, 210, v.altModes.length ? v.altModes.length + ' alt-mode' + (v.altModes.length>1?'s':'') : 'none', 'alt modes', 'var(--violet)');
+  labels.innerHTML += badge(700, 270, state.cert.size === 1 && state.cert.has('none') ? 'none' : [...state.cert].filter(c=>c!=='none').join(' · '), 'certification', 'var(--green)');
+
+  // lower-left legend cluster
+  labels.innerHTML += `
+    <g transform="translate(30 480)">
+      <text style="font:600 11px 'JetBrains Mono',monospace;fill:var(--cyan);letter-spacing:.1em">RINGS</text>
+      <text y="16" style="font:11px 'JetBrains Mono',monospace;fill:var(--ink-dim)">Outer = max capability of that axis</text>
+      <text y="32" style="font:11px 'JetBrains Mono',monospace;fill:var(--ink-dim)">Filled = inferred reach given observables</text>
+      <text y="48" style="font:11px 'JetBrains Mono',monospace;fill:var(--ink-dim)">Dashed = excluded by physics / spec</text>
+    </g>
+  `;
+}
+
+/* ----- STANDARDS matrix ----- */
+const STANDARDS = [
+  { ver:'USB 1.0', mkt:'Low-Speed',         rate:'1.5 Mbps',    enc:'NRZI',       year:'1996', bps: 1.5e6 },
+  { ver:'USB 1.1', mkt:'Full-Speed',        rate:'12 Mbps',     enc:'NRZI',       year:'1998', bps: 12e6 },
+  { ver:'USB 2.0', mkt:'High-Speed',        rate:'480 Mbps',    enc:'NRZI',       year:'2000', bps: 480e6 },
+  { ver:'USB 3.0 / 3.1 Gen 1 / 3.2 Gen 1', mkt:'SuperSpeed',   rate:'5 Gbps',   enc:'8b/10b',   year:'2008', bps: 5e9 },
+  { ver:'USB 3.1 Gen 2 / 3.2 Gen 2',       mkt:'SuperSpeed+',  rate:'10 Gbps',  enc:'128b/132b',year:'2013', bps: 10e9 },
+  { ver:'USB 3.2 Gen 2x2',                 mkt:'SuperSpeed USB 20 Gbps', rate:'20 Gbps', enc:'128b/132b · dual-lane', year:'2017', bps: 20e9 },
+  { ver:'USB4 Gen 2x2',                    mkt:'USB4 20',       rate:'20 Gbps', enc:'128b/132b · tunneling', year:'2019', bps: 20e9 },
+  { ver:'USB4 Gen 3x2',                    mkt:'USB4 40',       rate:'40 Gbps', enc:'128b/132b · tunneling', year:'2019', bps: 40e9 },
+  { ver:'USB4 Gen 4 (v2.0)',               mkt:'USB4 80',       rate:'80 Gbps sym / 120 Gbps asym', enc:'PAM3', year:'2022', bps: 80e9 },
+];
+
+function drawStandards(v) {
+  const tb = document.querySelector('#tblStandards tbody');
+  tb.innerHTML = STANDARDS.map(r => {
+    let cell = '';
+    if (r.bps <= v.maxDataBps) cell = '<span class="cell-yes">✔ within cable ceiling</span>';
+    else if (r.bps <= 480e6 && v.maxDataBps < 480e6) cell = '<span class="cell-no">✘ below observed PHY</span>';
+    else cell = '<span class="cell-no">✘ exceeds cable ceiling</span>';
+    return `<tr><td>${r.ver}</td><td>${r.mkt}</td><td>${r.rate}</td><td>${r.enc}</td><td>${r.year}</td><td>${cell}</td></tr>`;
+  }).join('');
+}
+
+/* ----- POWER ----- */
+const POWER_LEVELS = [
+  { name:'USB 2.0 default',        w: 2.5, band:'legacy' },
+  { name:'USB 3.0 default',        w: 4.5, band:'legacy' },
+  { name:'BC 1.2 / DCP',           w: 7.5, band:'legacy' },
+  { name:'USB-C default',          w: 15,  band:'baseline' },
+  { name:'PD · 9V/3A',             w: 27,  band:'spr' },
+  { name:'PD · 15V/3A',            w: 45,  band:'spr' },
+  { name:'PD · 20V/3A',            w: 60,  band:'spr' },
+  { name:'PD SPR · 20V/5A',        w: 100, band:'spr' },
+  { name:'PD EPR · 28V/5A',        w: 140, band:'epr' },
+  { name:'PD EPR · 36V/5A',        w: 180, band:'epr' },
+  { name:'PD EPR · 48V/5A',        w: 240, band:'epr' },
+];
+function drawPower(v) {
+  const host = document.getElementById('powerBars');
+  host.innerHTML = POWER_LEVELS.map(lvl => {
+    const pct = Math.min(100, lvl.w / 240 * 100);
+    const ok  = lvl.w <= v.maxPowerW;
+    return `
+      <div class="bar-row">
+        <div class="lbl">${lvl.name}</div>
+        <div class="bar ${ok ? '' : 'mute'}"><span style="width:${pct}%;"></span></div>
+        <div class="val" style="color:${ok ? 'var(--green)' : 'var(--ink-mute)'}">${lvl.w} W ${ok ? '✔' : '✘'}</div>
+      </div>
+    `;
+  }).join('');
+  const notes = [];
+  notes.push(`<b>Current ceiling:</b> ${v.maxPowerW} W in the <span class="pill">${v.powerBand}</span> band.`);
+  if (v.powerBand === 'baseline') notes.push('Without an E-Marker or PD trigger the cable stays at 5 V/3 A. Add an E-Marker cable and a PD source to unlock ≥ 27 W.');
+  if (v.powerBand === 'spr') notes.push('SPR caps at 100 W (20 V/5 A). EPR requires PD 3.1 sources, sinks, and a cable whose E-Marker declares 5 A EPR.');
+  if (v.powerBand === 'epr') notes.push('EPR uses 28 / 36 / 48 V fixed PDOs plus an AVS range in PD 3.2. Sinks MUST renegotiate if the cable, source, or load changes.');
+  if (state.trig === 'qc')  notes.push('QC 3/4/5 runs over D+/D- via 0.6 V/3.0 V handshakes; it cannot share a contact set with PD BMC on the CC line.');
+  if (state.trig === 'pps') notes.push('PPS (Programmable Power Supply) walks voltage in 20 mV steps and current in 50 mA steps; it is the foundation for all modern fast-charge PD sinks.');
+  document.getElementById('powerNotes').innerHTML = notes.map(n=>`<p>${n}</p>`).join('');
+}
+
+/* ----- ALT MODES ----- */
+const ALT = [
+  { name:'DisplayPort Alt Mode (DP 1.4a)', req:'C-to-C, ≥USB 3.2 Gen 2 cable', bw:'up to 32.4 Gbps (HBR3 x4)', status:'active'},
+  { name:'DisplayPort Alt Mode (DP 2.1)',  req:'USB4 cable, DP 2.1 host',      bw:'up to 80 Gbps (UHBR20 x4)', status:'active'},
+  { name:'Thunderbolt 3',                  req:'TB3 cable or USB4 cable',      bw:'40 Gbps',                    status:'active'},
+  { name:'Thunderbolt 4',                  req:'TB4 cable or USB4 cable',      bw:'40 Gbps (4 PCIe lanes)',     status:'active'},
+  { name:'Thunderbolt 5',                  req:'TB5 / USB4 v2 cable',          bw:'80 Gbps sym · 120 Gbps asym',status:'active'},
+  { name:'HDMI Alt Mode',                  req:'C-to-C + HDMI-licensed chip',  bw:'HDMI 1.4b (340 MHz)',        status:'deprecated'},
+  { name:'MHL Alt Mode',                   req:'C-to-C + MHL chip',            bw:'superMHL 36 Gbps (rare)',    status:'deprecated'},
+  { name:'VirtualLink',                    req:'C-to-C + 4 DP lanes + USB 3',  bw:'DP 4 lanes + USB3',          status:'dead'},
+  { name:'Audio Accessory',                req:'Analog audio on SBU',          bw:'analog',                     status:'active · legacy'},
+  { name:'Debug Accessory',                req:'USB-IF Debug class',           bw:'vendor',                     status:'active · vendor'},
+];
+function drawAltModes(v) {
+  const tb = document.querySelector('#tblAlt tbody');
+  tb.innerHTML = ALT.map(a => {
+    const supported = v.altModes.some(x => a.name.startsWith(x.split(' (')[0].split(' · ')[0]) || x.toLowerCase().includes('thunderbolt') && a.name.startsWith('Thunderbolt'));
+    const cell = a.status === 'dead' || a.status === 'deprecated' ? '<span class="cell-excl">n/a</span>'
+                : supported ? '<span class="cell-yes">✔ inferred</span>'
+                : '<span class="cell-no">✘ not inferred</span>';
+    const stCell = a.status.startsWith('active') ? '<span class="cell-yes">'+a.status+'</span>'
+                 : a.status === 'dead' ? '<span class="cell-excl">dead</span>'
+                 : '<span class="cell-maybe">deprecated</span>';
+    return `<tr><td>${a.name}</td><td>${a.req}</td><td>${a.bw}</td><td>${cell}</td><td>${stCell}</td></tr>`;
+  }).join('');
+}
+
+/* ----- TOPOLOGY ----- */
+function drawTopology(v) {
+  const chips = document.getElementById('topoChips');
+  chips.innerHTML = [
+    ['Data role', state.host === 'C' && state.device === 'C' ? 'DRD candidate' : state.host === 'A' ? 'DFP (host)' : 'UFP (device)'],
+    ['Power role', state.trig === 'none' ? 'Source → Sink (legacy)' : 'DRP (negotiated)'],
+    ['Topology', 'Tiered star · 5 tiers max · 127 devices'],
+    ['Controller', v.maxDataBps >= 5e9 ? 'xHCI (USB 3.x/4)' : v.maxDataBps >= 480e6 ? 'xHCI fallback / EHCI' : 'OHCI/UHCI'],
+  ].map(([k,val]) => `<span class="chip"><b style="color:var(--ink-mute);margin-right:4px">${k}:</b>${val}</span>`).join(' ');
+
+  const notes = [];
+  if (state.host === 'C' && state.device === 'C') notes.push({tag:'inf', text:'C-to-C with CC channel → <b>PD role swap</b> is possible mid-session (RSP).'});
+  if (v.hasLightning) notes.push({tag:'warn', text:'Lightning is point-to-point, no hub topology, no OTG.'});
+  if (state.active !== 'p') notes.push({tag:'inf', text:`<b>Active cable</b> → endpoints see a <b>re-timer</b> (or optical PHY); latency and power draw are nonzero, and the cable must appear on both SOP' and SOP''.`});
+  document.getElementById('topoNotes').innerHTML = notes.map(l=>`<p><span class="tag ${l.tag==='warn'?'warn':'inf'}">${l.tag.toUpperCase()}</span>${l.text}</p>`).join('') || '<p style="color:var(--ink-mute)">No topology notes.</p>';
+}
+
+/* ----- DEVICE CLASSES ----- */
+const CLASSES = [
+  { code:'0x01', name:'Audio (UAC 1/2/3)',  ex:'USB speakers, mics, DACs, MIDI',      min: 12e6 },
+  { code:'0x02', name:'CDC (Communications)', ex:'Modems, serial (ACM), Ethernet (ECM/NCM)', min: 12e6 },
+  { code:'0x03', name:'HID',                 ex:'Keyboards, mice, game controllers, signed readers', min: 1.5e6 },
+  { code:'0x06', name:'Image (PTP)',         ex:'DSLRs, camcorders',                  min: 12e6 },
+  { code:'0x07', name:'Printer',             ex:'USB printers, label printers',       min: 12e6 },
+  { code:'0x08', name:'Mass Storage (BOT)',  ex:'Flash drives, HDDs on USB 2.0',      min: 12e6 },
+  { code:'0x08', name:'Mass Storage (UAS)',  ex:'SSDs on USB 3.x',                    min: 5e9 },
+  { code:'0x09', name:'Hub',                 ex:'Any USB hub',                        min: 1.5e6 },
+  { code:'0x0B', name:'Smart Card (CCID)',   ex:'YubiKey, badge readers',             min: 12e6 },
+  { code:'0x0E', name:'Video (UVC)',         ex:'Webcams, capture sticks',            min: 480e6 },
+  { code:'0x0F', name:'Personal Healthcare', ex:'Glucometers, BP monitors',           min: 12e6 },
+  { code:'0x11', name:'Billboard',           ex:'Alt-mode advertising on USB-C',      min: 12e6 },
+  { code:'0xDC', name:'Diagnostic Device',   ex:'Debug dongles',                      min: 12e6 },
+  { code:'0xE0', name:'Wireless Controller', ex:'Bluetooth radios',                   min: 12e6 },
+  { code:'0xFE', name:'Application Specific',ex:'DFU, USBTMC, IrDA bridge',           min: 12e6 },
+  { code:'0xFF', name:'Vendor Specific',     ex:'Custom drivers',                     min: 1.5e6 },
+];
+function drawClasses(v) {
+  const tb = document.querySelector('#tblClasses tbody');
+  tb.innerHTML = CLASSES.map(c => {
+    const ok = c.min <= v.maxDataBps;
+    const minStr = c.min >= 1e9 ? (c.min/1e9)+' Gbps' : c.min >= 1e6 ? (c.min/1e6)+' Mbps' : c.min+' bps';
+    return `<tr><td>${c.code}</td><td>${c.name}</td><td style="color:var(--ink-dim)">${c.ex}</td><td>${minStr}</td><td>${ok ? '<span class="cell-yes">✔</span>' : '<span class="cell-no">✘ cable too slow</span>'}</td></tr>`;
+  }).join('');
+}
+
+/* ----- boot ----- */
+wireSegments();
+wireTabs();
+wireToolbar();
+recompute();
+</script>
+</body>
+</html>
